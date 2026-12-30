@@ -219,16 +219,33 @@
           </div>
 
           <div class="image-upload-row">
-            <label class="field-label">Obrázek / Fotka místo emoji (nepovinné)</label>
+            <label class="field-label">Obrázek / Fotka místo emoji (nepovinné – s možností výřezu)</label>
             <div class="image-pick-wrap">
-              <img id="image-preview" class="image-preview hidden" alt="Náhled" />
               <label class="btn btn-ghost btn-sm">
                 🖼️ Vybrat obrázek
                 <input type="file" id="sound-image-input" accept="image/*" hidden />
               </label>
-              <button type="button" id="clear-image-btn" class="btn btn-ghost btn-sm hidden">
-                Odebrat obrázek
+              <button type="button" id="reset-image-crop-btn" class="btn btn-ghost btn-sm hidden">
+                ↺ Vycentrovat
               </button>
+              <button type="button" id="clear-image-btn" class="btn btn-ghost btn-sm hidden">
+                ✕ Odebrat obrázek
+              </button>
+            </div>
+
+            <!-- Interaktivní editor výřezu obrázku (posun myší + zoom) -->
+            <div id="image-cropper-box" class="image-cropper-box hidden">
+              <div class="cropper-viewport-wrap">
+                <canvas id="image-crop-canvas" width="180" height="180" title="Táhni myší pro posun výřezu, kolečkem přiblížíš"></canvas>
+              </div>
+              <div class="cropper-controls">
+                <div class="cropper-hint">🖱️ Chyť fotku myší a posuň ji na požadované místo</div>
+                <label class="cropper-zoom-row" for="image-zoom-slider">
+                  <span>🔍 Přiblížení:</span>
+                  <input type="range" id="image-zoom-slider" min="1" max="4" step="0.02" value="1" />
+                  <span id="image-zoom-value" class="zoom-readout">1.0×</span>
+                </label>
+              </div>
             </div>
           </div>
 

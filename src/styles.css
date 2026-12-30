@@ -865,16 +865,78 @@ select:focus {
 .image-pick-wrap {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin-top: 4px;
+  flex-wrap: wrap;
 }
 
-.image-preview {
-  width: 48px;
-  height: 48px;
-  border-radius: 10px;
-  object-fit: cover;
+.image-cropper-box {
+  margin-top: 12px;
+  background: var(--bg-input);
   border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.cropper-viewport-wrap {
+  width: 180px;
+  height: 180px;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 2px solid var(--accent);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55);
+  background: #0b0c0e;
+  flex-shrink: 0;
+}
+
+#image-crop-canvas {
+  display: block;
+  width: 180px;
+  height: 180px;
+  cursor: grab;
+  touch-action: none;
+}
+
+#image-crop-canvas:active {
+  cursor: grabbing;
+}
+
+.cropper-controls {
+  flex: 1;
+  min-width: 210px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cropper-hint {
+  font-size: 0.83rem;
+  color: var(--text-muted);
+}
+
+.cropper-zoom-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.cropper-zoom-row input[type='range'] {
+  flex: 1;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.zoom-readout {
+  min-width: 38px;
+  text-align: right;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Settings Modal */

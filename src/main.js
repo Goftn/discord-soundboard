@@ -9,7 +9,6 @@ import {
   decodeAudioBlob,
   computeWaveformPeaks,
   trimAndNormalizeToWav,
-  resizeImageToThumbnail,
   formatDuration,
 } from './audioUtils.js';
 
@@ -41,7 +40,10 @@ let trimPreviewCtx = null;
 let trimPreviewSource = null;
 let trimPreviewStartedAt = 0;
 let trimPreviewRaf = null;
-let selectedImageBlob = null;
+let rawImageBitmap = null;
+let imgCropZoom = 1;
+let imgCropPanX = 0;
+let imgCropPanY = 0;
 let mediaRecorder = null;
 let recordedChunks = [];
 
@@ -104,7 +106,11 @@ const normalizeCheckbox = document.getElementById('normalize-checkbox');
 const soundNameInput = document.getElementById('sound-name-input');
 const soundEmojiInput = document.getElementById('sound-emoji-input');
 const soundImageInput = document.getElementById('sound-image-input');
-const imagePreview = document.getElementById('image-preview');
+const imageCropperBox = document.getElementById('image-cropper-box');
+const imageCropCanvas = document.getElementById('image-crop-canvas');
+const imageZoomSlider = document.getElementById('image-zoom-slider');
+const imageZoomValue = document.getElementById('image-zoom-value');
+const resetImageCropBtn = document.getElementById('reset-image-crop-btn');
 const clearImageBtn = document.getElementById('clear-image-btn');
 const uploadError = document.getElementById('upload-error');
 const submitUploadBtn = document.getElementById('submit-upload-btn');
@@ -744,12 +750,13 @@ function resetUploadModal() {
   stopTrimPreview();
   decodedUploadBuffer = null;
   waveformPeaks = null;
-  selectedImageBlob = null;
+  disposeRawImage();
   uploadForm.reset();
   normalizeCheckbox.checked = true;
   audioFileLabel.textContent = 'Vyber audio soubor (MP3, WAV, OGG, M4A...) nebo ho sem přetáhni';
   trimSection.classList.add('hidden');
-  imagePreview.classList.add('hidden');
+  imageCropperBox.classList.add('hidden');
+  resetImageCropBtn.classList.add('hidden');
   clearImageBtn.classList.add('hidden');
   uploadError.classList.add('hidden');
 }
@@ -1071,24 +1078,175 @@ document.getElementById('quick-emojis').addEventListener('click', (e) => {
   }
 });
 
-// Obrázek
+// ============================================================================
+// INTERAKTIVNÍ OŘEZ A PŘIBLÍŽENÍ OBRÁZKU (DRAG + ZOOM)
+// ============================================================================
+
+const CROP_VIEW_SIZE = 180;
+
+function disposeRawImage() {
+  if (rawImageBitmap) {
+    try {
+      rawImageBitmap.close();
+    } catch {}
+    rawImageBitmap = null;
+  }
+  imgCropZoom = 1;
+  imgCropPanX = 0;
+  imgCropPanY = 0;
+}
+
+function clampImageCropPan() {
+  if (!rawImageBitmap) return;
+  const baseScale = CROP_VIEW_SIZE / Math.min(rawImageBitmap.width, rawImageBitmap.height);
+  const drawW = rawImageBitmap.width * baseScale * imgCropZoom;
+  const drawH = rawImageBitmap.height * baseScale * imgCropZoom;
+  const maxPanX = Math.max(0, (drawW - CROP_VIEW_SIZE) / 2);
+  const maxPanY = Math.max(0, (drawH - CROP_VIEW_SIZE) / 2);
+  imgCropPanX = Math.max(-maxPanX, Math.min(maxPanX, imgCropPanX));
+  imgCropPanY = Math.max(-maxPanY, Math.min(maxPanY, imgCropPanY));
+}
+
+function renderImageCropCanvas() {
+  if (!rawImageBitmap) return;
+  clampImageCropPan();
+  const ctx = imageCropCanvas.getContext('2d');
+  ctx.clearRect(0, 0, CROP_VIEW_SIZE, CROP_VIEW_SIZE);
+
+  const baseScale = CROP_VIEW_SIZE / Math.min(rawImageBitmap.width, rawImageBitmap.height);
+  const drawW = rawImageBitmap.width * baseScale * imgCropZoom;
+  const drawH = rawImageBitmap.height * baseScale * imgCropZoom;
+  const dx = (CROP_VIEW_SIZE - drawW) / 2 + imgCropPanX;
+  const dy = (CROP_VIEW_SIZE - drawH) / 2 + imgCropPanY;
+
+  ctx.drawImage(rawImageBitmap, dx, dy, drawW, drawH);
+
+  // Jemná pomocná mřížka třetin pro přesnější centrování
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(CROP_VIEW_SIZE / 3, 0);
+  ctx.lineTo(CROP_VIEW_SIZE / 3, CROP_VIEW_SIZE);
+  ctx.moveTo((CROP_VIEW_SIZE * 2) / 3, 0);
+  ctx.lineTo((CROP_VIEW_SIZE * 2) / 3, CROP_VIEW_SIZE);
+  ctx.moveTo(0, CROP_VIEW_SIZE / 3);
+  ctx.lineTo(CROP_VIEW_SIZE, CROP_VIEW_SIZE / 3);
+  ctx.moveTo(0, (CROP_VIEW_SIZE * 2) / 3);
+  ctx.lineTo(CROP_VIEW_SIZE, (CROP_VIEW_SIZE * 2) / 3);
+  ctx.stroke();
+}
+
+async function exportCroppedImageBlob(outSize = 256) {
+  if (!rawImageBitmap) return null;
+  clampImageCropPan();
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = outSize;
+  outCanvas.height = outSize;
+  const ctx = outCanvas.getContext('2d');
+
+  const k = outSize / CROP_VIEW_SIZE;
+  const baseScale = CROP_VIEW_SIZE / Math.min(rawImageBitmap.width, rawImageBitmap.height);
+  const drawW = rawImageBitmap.width * baseScale * imgCropZoom * k;
+  const drawH = rawImageBitmap.height * baseScale * imgCropZoom * k;
+  const dx = ((CROP_VIEW_SIZE - rawImageBitmap.width * baseScale * imgCropZoom) / 2 + imgCropPanX) * k;
+  const dy = ((CROP_VIEW_SIZE - rawImageBitmap.height * baseScale * imgCropZoom) / 2 + imgCropPanY) * k;
+
+  ctx.drawImage(rawImageBitmap, dx, dy, drawW, drawH);
+  return await new Promise((resolve) => {
+    outCanvas.toBlob((blob) => resolve(blob), 'image/webp', 0.88);
+  });
+}
+
+function setupImageCropInteractions() {
+  let dragging = false;
+  let lastX = 0;
+  let lastY = 0;
+
+  imageCropCanvas.addEventListener('pointerdown', (e) => {
+    if (!rawImageBitmap) return;
+    e.preventDefault();
+    dragging = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    imageCropCanvas.setPointerCapture(e.pointerId);
+  });
+
+  imageCropCanvas.addEventListener('pointermove', (e) => {
+    if (!dragging || !rawImageBitmap) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    imgCropPanX += dx;
+    imgCropPanY += dy;
+    renderImageCropCanvas();
+  });
+
+  const stopDrag = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    try {
+      imageCropCanvas.releasePointerCapture(e.pointerId);
+    } catch {}
+  };
+  imageCropCanvas.addEventListener('pointerup', stopDrag);
+  imageCropCanvas.addEventListener('pointercancel', stopDrag);
+
+  // Kolečko myši přímo nad obrázkem plynule přibližuje/oddaluje
+  imageCropCanvas.addEventListener('wheel', (e) => {
+    if (!rawImageBitmap) return;
+    e.preventDefault();
+    const step = e.deltaY < 0 ? 0.12 : -0.12;
+    imgCropZoom = Math.max(1, Math.min(4, imgCropZoom + step));
+    imageZoomSlider.value = imgCropZoom.toFixed(2);
+    imageZoomValue.textContent = `${imgCropZoom.toFixed(1)}×`;
+    renderImageCropCanvas();
+  });
+
+  imageZoomSlider.addEventListener('input', () => {
+    imgCropZoom = parseFloat(imageZoomSlider.value) || 1;
+    imageZoomValue.textContent = `${imgCropZoom.toFixed(1)}×`;
+    renderImageCropCanvas();
+  });
+
+  resetImageCropBtn.addEventListener('click', () => {
+    imgCropZoom = 1;
+    imgCropPanX = 0;
+    imgCropPanY = 0;
+    imageZoomSlider.value = '1';
+    imageZoomValue.textContent = '1.0×';
+    renderImageCropCanvas();
+  });
+}
+
+setupImageCropInteractions();
+
 soundImageInput.addEventListener('change', async () => {
   const file = soundImageInput.files?.[0];
   if (!file) return;
   try {
-    selectedImageBlob = await resizeImageToThumbnail(file, 256);
-    imagePreview.src = URL.createObjectURL(selectedImageBlob);
-    imagePreview.classList.remove('hidden');
+    disposeRawImage();
+    rawImageBitmap = await createImageBitmap(file);
+    imgCropZoom = 1;
+    imgCropPanX = 0;
+    imgCropPanY = 0;
+    imageZoomSlider.value = '1';
+    imageZoomValue.textContent = '1.0×';
+
+    imageCropperBox.classList.remove('hidden');
+    resetImageCropBtn.classList.remove('hidden');
     clearImageBtn.classList.remove('hidden');
+    renderImageCropCanvas();
   } catch {
     showToast('Obrázek se nepodařilo načíst.');
   }
 });
 
 clearImageBtn.addEventListener('click', () => {
-  selectedImageBlob = null;
+  disposeRawImage();
   soundImageInput.value = '';
-  imagePreview.classList.add('hidden');
+  imageCropperBox.classList.add('hidden');
+  resetImageCropBtn.classList.add('hidden');
   clearImageBtn.classList.add('hidden');
 });
 
@@ -1136,13 +1294,16 @@ uploadForm.addEventListener('submit', async (e) => {
     if (audioUpErr) throw audioUpErr;
 
     let imagePath = null;
-    if (selectedImageBlob) {
-      imagePath = `${currentUser.id}/images/${fileId}.webp`;
-      const { error: imgUpErr } = await supabase.storage
-        .from(STORAGE_BUCKET)
-        .upload(imagePath, selectedImageBlob, { contentType: 'image/webp', upsert: false });
-      if (imgUpErr) {
-        imagePath = null;
+    if (rawImageBitmap) {
+      const croppedBlob = await exportCroppedImageBlob(256);
+      if (croppedBlob) {
+        imagePath = `${currentUser.id}/images/${fileId}.webp`;
+        const { error: imgUpErr } = await supabase.storage
+          .from(STORAGE_BUCKET)
+          .upload(imagePath, croppedBlob, { contentType: 'image/webp', upsert: false });
+        if (imgUpErr) {
+          imagePath = null;
+        }
       }
     }
 
