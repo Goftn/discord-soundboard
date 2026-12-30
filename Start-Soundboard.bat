@@ -14,5 +14,5 @@ if not exist "dist-web\index.html" (
 )
 
 REM Spusti Electron aplikaci samostatne a okamzite zavre toto okno terminalu!
-start "" "%~dp0node_modules\electron\dist\electron.exe" "%~dp0"
+start "" "%~dp0node_modules\electron\dist\electron.exe" .
 exit
