@@ -9,7 +9,8 @@
     "preview:web": "vite preview",
     "bot": "node bot/standalone.cjs",
     "start": "npm run build:web && electron .",
-    "app": "electron ."
+    "app": "electron .",
+    "build:exe": "npm run build:web && node scripts/build-exe.cjs"
   },
   "dependencies": {
     "@discordjs/voice": "0.19.2",
@@ -22,6 +23,7 @@
     "uiohook-napi": "1.5.5"
   },
   "devDependencies": {
+    "@electron/packager": "^20.3.1",
     "electron": "45.8.3",
     "vite": "8.4.6"
   }

@@ -31,22 +31,21 @@ Sdílený **Discord Soundboard** bez omezení délky nahrávek pro partu kamará
 
 ## 2️⃣ Instalace Desktop aplikace s Herním Overlayem (Windows)
 
-Pokud chceš během hraní používat **globální klávesové zkratky (Hotkeys) a kruhový overlay přes hru**:
+Pokud chceš během hraní používat **globální klávesové zkratky (Hotkeys) a kruhový overlay přes hru**, máš dvě možnosti:
 
-### Co potřebuješ mít v PC
-1. Nainstalovaný **[Node.js (LTS verze 20 nebo 22+)](https://nodejs.org/)**
-2. Nainstalovaný **[Git](https://git-scm.com/)** (nebo si repozitář stáhni přes zelené tlačítko `Code -> Download ZIP` a rozbal ho)
+### Varianta A: Nejjednodušší – hotová `.exe` složka (bez instalace Node.js)
+1. Stáhni si hotový ZIP balíček z **[GitHub Releases (Pepegy-Soundboard-Windows-x64.zip)](https://github.com/Goftn/discord-soundboard/releases/latest)**.
+2. **Rozbal celý ZIP do libovolné složky** (např. na Plochu nebo do Dokumentů).
+3. Ve složce spusť **`Pepegy Soundboard.exe`**.
+4. Zadej svoji **přezdívku** a **společný PIN** (pole *Discord Bot Token* v nastavení nech prázdné – bot už běží u admina).
 
-### Spuštění krok za krokem
-1. Stáhni repozitář:
-   ```powershell
-   git clone https://github.com/Goftn/discord-soundboard.git
-   cd discord-soundboard
-   ```
-2. **Spuštění bez otevřeného terminálu:**
-   - Při prvním spuštění dvakrát klikni na **`Start-Soundboard.bat`** – skript nainstaluje knihovny, zapne aplikaci a **sám okno terminálu okamžitě zavře**.
-   - Pro úplně tiché spouštění bez jediného probliknutí příkazového řádku můžeš spouštět **`Spustit-Bez-Terminalu.vbs`** (nebo si na něj vytvořit zástupce na Ploše).
-   - Po zavření křížkem aplikace běží tiše na pozadí **v liště u hodin (System Tray)**, takže nepřekáží ani na hlavním panelu!
+---
+
+### Varianta B: Ze zdrojového kódu (s Node.js)
+Pokud si chceš spouštět nebo upravovat přímo zdrojový kód:
+1. Nainstaluj **[Node.js (LTS verze 20 nebo 22+)](https://nodejs.org/)**.
+2. Stáhni repozitář (`git clone https://github.com/Goftn/discord-soundboard.git` nebo přes `Code -> Download ZIP`).
+3. Při prvním spuštění dvakrát klikni na **`Start-Soundboard.bat`** (a od dalšího spuštění klidně na tichý **`Spustit-Bez-Terminalu.vbs`**).
 3. V aplikaci zadej svoji **přezdívku** a **společný PIN**.
 4. Vpravo nahoře klikni na **⚙️ Hotkeys & Bot** a nastav si klávesové zkratky podle sebe:
    - Výchozí zkratka pro kruhový Soundboard (podržení): **`Ctrl + CapsLock`**
