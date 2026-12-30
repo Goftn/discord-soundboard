@@ -24,18 +24,23 @@ let favoriteIds = new Set();
 let imageUrlCache = new Map(); // image_path -> signedUrl
 let activeFilter = 'all';
 let searchQuery = '';
+let openVolumeCardId = null;
 let botState = null;
 let liveChannel = null;
 let isLiveSubscribed = false;
-let localPreviewAudio = null;
+const activePreviewAudios = new Set();
 
 // Stav nahrávání a ořezu (Upload modal)
 let decodedUploadBuffer = null;
 let waveformPeaks = null;
+let trimStartRatio = 0;
+let trimEndRatio = 1;
 let trimStartSec = 0;
 let trimEndSec = 0;
 let trimPreviewCtx = null;
 let trimPreviewSource = null;
+let trimPreviewStartedAt = 0;
+let trimPreviewRaf = null;
 let selectedImageBlob = null;
 let mediaRecorder = null;
 let recordedChunks = [];
@@ -84,9 +89,16 @@ const audioFileLabel = document.getElementById('audio-file-label');
 const micRecordBtn = document.getElementById('mic-record-btn');
 const trimSection = document.getElementById('trim-section');
 const trimTimeReadout = document.getElementById('trim-time-readout');
+const waveformTrack = document.getElementById('waveform-track');
 const waveformCanvas = document.getElementById('waveform-canvas');
-const trimStartRange = document.getElementById('trim-start-range');
-const trimEndRange = document.getElementById('trim-end-range');
+const trimMaskLeft = document.getElementById('trim-mask-left');
+const trimMaskRight = document.getElementById('trim-mask-right');
+const trimSelectionBox = document.getElementById('trim-selection-box');
+const trimPlayhead = document.getElementById('trim-playhead');
+const trimHandleStart = document.getElementById('trim-handle-start');
+const trimHandleEnd = document.getElementById('trim-handle-end');
+const trimBadgeStart = document.getElementById('trim-badge-start');
+const trimBadgeEnd = document.getElementById('trim-badge-end');
 const previewTrimBtn = document.getElementById('preview-trim-btn');
 const normalizeCheckbox = document.getElementById('normalize-checkbox');
 const soundNameInput = document.getElementById('sound-name-input');
@@ -341,6 +353,7 @@ function syncDesktopOverlay() {
     imageUrl: s.image_path ? imageUrlCache.get(s.image_path) || null : null,
     audio_path: s.audio_path,
     duration_ms: s.duration_ms,
+    volume: s.volume ?? 100,
   }));
   window.electronAPI.syncOverlayData({
     sounds: enrichedSounds,
@@ -423,6 +436,7 @@ async function sendBotCommand(action, extra = {}) {
     sound_id: extra.sound_id || null,
     audio_path: extra.audio_path || null,
     sound_name: extra.sound_name || null,
+    volume: typeof extra.volume === 'number' ? extra.volume : 100,
     requested_by: nickname,
   };
 
@@ -457,10 +471,12 @@ disconnectBotBtn.addEventListener('click', async () => {
 });
 
 function stopEverything() {
-  if (localPreviewAudio) {
-    localPreviewAudio.pause();
-    localPreviewAudio = null;
+  for (const audio of activePreviewAudios) {
+    try {
+      audio.pause();
+    } catch {}
   }
+  activePreviewAudios.clear();
   sendBotCommand('stop');
 }
 
@@ -528,6 +544,8 @@ function renderSounds() {
 
   for (const sound of filtered) {
     const isFav = favoriteIds.has(sound.id);
+    const vol = typeof sound.volume === 'number' ? sound.volume : 100;
+    const isVolOpen = openVolumeCardId === sound.id;
     const card = document.createElement('div');
     card.className = `sound-card${playingId === sound.id ? ' is-playing' : ''}`;
     card.title = `Kliknutím přehraješ "${sound.name}" v Discordu`;
@@ -537,12 +555,15 @@ function renderSounds() {
       ? `<img src="${imgUrl}" alt="" loading="lazy" />`
       : `<span>${escapeHtml(sound.emoji || '🔊')}</span>`;
 
+    const volIcon = vol < 60 ? '🔉' : '🔊';
+
     card.innerHTML = `
       <div class="card-top-actions">
         <button type="button" class="icon-pill fav-btn ${isFav ? 'fav-active' : ''}" title="${isFav ? 'Odebrat z oblíbených' : 'Přidat do oblíbených'}">
           ${isFav ? '⭐' : '☆'}
         </button>
         <div class="card-right-pills">
+          <button type="button" class="icon-pill vol-btn ${isVolOpen || vol !== 100 ? 'vol-active' : ''}" title="Změnit hlasitost zvuku (${vol}%)">${volIcon}</button>
           <button type="button" class="icon-pill preview-btn" title="Přehrát jen mně ve sluchátkách">🎧</button>
           <button type="button" class="icon-pill delete-btn" title="Smazat zvuk">🗑️</button>
         </div>
@@ -552,13 +573,17 @@ function renderSounds() {
       <div class="sound-meta">
         <span>⏱ ${formatDuration(sound.duration_ms)}</span>
         <span>•</span>
-        <span>${escapeHtml(sound.uploaded_by || 'Kamarád')}</span>
+        <span>${vol !== 100 ? `🔊 ${vol}% • ` : ''}${escapeHtml(sound.uploaded_by || 'Kamarád')}</span>
+      </div>
+      <div class="vol-drawer ${isVolOpen ? '' : 'hidden'}">
+        <input type="range" class="vol-slider" min="5" max="200" step="5" value="${vol}" title="Hlasitost zvuku (5 % – 200 %)" />
+        <span class="vol-value">${vol}%</span>
       </div>
     `;
 
-    // Klik na kartu -> Přehrát přes Discord Bota
+    // Klik na kartu -> Přehrát přes Discord Bota (mimo tlačítka a posuvník hlasitosti)
     card.addEventListener('click', (e) => {
-      if (e.target.closest('.icon-pill')) return;
+      if (e.target.closest('.icon-pill') || e.target.closest('.vol-drawer')) return;
       triggerPlayOnDiscord(sound);
     });
 
@@ -566,6 +591,42 @@ function renderSounds() {
     card.querySelector('.fav-btn').addEventListener('click', (e) => {
       e.stopPropagation();
       toggleFavorite(sound.id);
+    });
+
+    // Tlačítko hlasitosti -> rozbalí / sbalí slider u daného zvuku
+    const volBtn = card.querySelector('.vol-btn');
+    const volDrawer = card.querySelector('.vol-drawer');
+    const volSlider = card.querySelector('.vol-slider');
+    const volValue = card.querySelector('.vol-value');
+
+    volBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openVolumeCardId = openVolumeCardId === sound.id ? null : sound.id;
+      renderSounds();
+    });
+
+    volDrawer.addEventListener('click', (e) => e.stopPropagation());
+
+    volSlider.addEventListener('input', () => {
+      const nextVol = Number(volSlider.value);
+      sound.volume = nextVol;
+      volValue.textContent = `${nextVol}%`;
+      volBtn.title = `Změnit hlasitost zvuku (${nextVol}%)`;
+    });
+
+    volSlider.addEventListener('change', async () => {
+      const nextVol = Number(volSlider.value);
+      sound.volume = nextVol;
+      syncDesktopOverlay();
+      const { error } = await supabase
+        .from('sounds')
+        .update({ volume: nextVol })
+        .eq('id', sound.id);
+      if (error) {
+        showToast('Nepodařilo se uložit hlasitost.');
+      } else {
+        showToast(`🔊 Hlasitost „${sound.name}“ nastavena na ${nextVol}%`);
+      }
     });
 
     // Sluchátka -> Lokální poslech jen v prohlížeči
@@ -598,6 +659,7 @@ async function triggerPlayOnDiscord(sound) {
     sound_id: sound.id,
     audio_path: sound.audio_path,
     sound_name: sound.name,
+    volume: typeof sound.volume === 'number' ? sound.volume : 100,
     channel_id: fallbackChannelId,
   });
 
@@ -610,10 +672,6 @@ async function triggerPlayOnDiscord(sound) {
 }
 
 async function playLocalPreview(sound) {
-  if (localPreviewAudio) {
-    localPreviewAudio.pause();
-    localPreviewAudio = null;
-  }
   const { data, error } = await supabase.storage
     .from(STORAGE_BUCKET)
     .createSignedUrl(sound.audio_path, 300);
@@ -622,8 +680,14 @@ async function playLocalPreview(sound) {
     showToast('Nepodařilo se načíst audio soubor.');
     return;
   }
-  localPreviewAudio = new Audio(data.signedUrl);
-  localPreviewAudio.play().catch(() => {});
+  const audio = new Audio(data.signedUrl);
+  const volRatio = Math.max(0.05, Math.min(2.0, (sound.volume ?? 100) / 100));
+  audio.volume = Math.min(1.0, volRatio);
+  activePreviewAudios.add(audio);
+  const cleanup = () => activePreviewAudios.delete(audio);
+  audio.addEventListener('ended', cleanup);
+  audio.addEventListener('pause', cleanup);
+  audio.play().catch(cleanup);
 }
 
 async function toggleFavorite(soundId) {
@@ -757,14 +821,15 @@ micRecordBtn.addEventListener('click', async () => {
 
 async function loadAudioForTrimming(blob, labelName) {
   uploadError.classList.add('hidden');
+  stopTrimPreview();
   audioFileLabel.textContent = `Načítám zvuk: ${labelName}...`;
   try {
     decodedUploadBuffer = await decodeAudioBlob(blob);
-    waveformPeaks = computeWaveformPeaks(decodedUploadBuffer, 180);
+    waveformPeaks = computeWaveformPeaks(decodedUploadBuffer, 200);
+    trimStartRatio = 0;
+    trimEndRatio = 1;
     trimStartSec = 0;
     trimEndSec = decodedUploadBuffer.duration;
-    trimStartRange.value = '0';
-    trimEndRange.value = '100';
 
     audioFileLabel.textContent = `✅ ${labelName} (${formatDuration(decodedUploadBuffer.duration * 1000)})`;
     if (!soundNameInput.value.trim() && labelName !== 'Nahrávka z mikrofonu') {
@@ -781,27 +846,145 @@ async function loadAudioForTrimming(blob, labelName) {
   }
 }
 
+function getMinRatioGap() {
+  if (!decodedUploadBuffer || decodedUploadBuffer.duration <= 0) return 0.01;
+  return Math.min(0.25, Math.max(0.002, 0.08 / decodedUploadBuffer.duration));
+}
+
+function formatTrimSeconds(sec) {
+  if (sec < 60) return `${sec.toFixed(1)}s`;
+  const m = Math.floor(sec / 60);
+  const s = (sec % 60).toFixed(1).padStart(4, '0');
+  return `${m}:${s}`;
+}
+
 function updateTrimUI() {
   if (!decodedUploadBuffer) return;
   const total = decodedUploadBuffer.duration;
-  let startPct = parseFloat(trimStartRange.value);
-  let endPct = parseFloat(trimEndRange.value);
 
-  if (startPct >= endPct - 0.5) {
-    startPct = Math.max(0, endPct - 0.5);
-    trimStartRange.value = String(startPct);
-  }
-
-  trimStartSec = (startPct / 100) * total;
-  trimEndSec = (endPct / 100) * total;
+  trimStartSec = trimStartRatio * total;
+  trimEndSec = trimEndRatio * total;
   const cutMs = Math.max(50, (trimEndSec - trimStartSec) * 1000);
 
-  trimTimeReadout.textContent = `${trimStartSec.toFixed(1)}s – ${trimEndSec.toFixed(1)}s (Výsledná délka: ${formatDuration(cutMs)})`;
-  drawWaveform(startPct / 100, endPct / 100);
+  const startPct = trimStartRatio * 100;
+  const endPct = trimEndRatio * 100;
+
+  trimHandleStart.style.left = `${startPct}%`;
+  trimHandleEnd.style.left = `${endPct}%`;
+  trimMaskLeft.style.width = `${startPct}%`;
+  trimMaskRight.style.width = `${Math.max(0, 100 - endPct)}%`;
+  trimSelectionBox.style.left = `${startPct}%`;
+  trimSelectionBox.style.width = `${Math.max(0, endPct - startPct)}%`;
+
+  trimBadgeStart.textContent = formatTrimSeconds(trimStartSec);
+  trimBadgeEnd.textContent = formatTrimSeconds(trimEndSec);
+  trimTimeReadout.textContent = `${formatTrimSeconds(trimStartSec)} – ${formatTrimSeconds(trimEndSec)} (Výsledná délka: ${formatDuration(cutMs)})`;
+
+  drawWaveform(trimStartRatio, trimEndRatio);
 }
 
-trimStartRange.addEventListener('input', updateTrimUI);
-trimEndRange.addEventListener('input', updateTrimUI);
+// Přímé tažení úchytů (začátek, konec i posun celého okna výřezu) na zvukové křivce
+function setupWaveformHandles() {
+  let dragMode = null; // 'start' | 'end' | 'window'
+  let dragOriginX = 0;
+  let originStart = 0;
+  let originEnd = 1;
+
+  function ratioFromClientX(clientX) {
+    const rect = waveformTrack.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+  }
+
+  function beginDrag(mode, e, targetEl) {
+    if (!decodedUploadBuffer) return;
+    e.preventDefault();
+    e.stopPropagation();
+    stopTrimPreview();
+    dragMode = mode;
+    dragOriginX = e.clientX;
+    originStart = trimStartRatio;
+    originEnd = trimEndRatio;
+    targetEl.classList.add('dragging');
+    targetEl.setPointerCapture(e.pointerId);
+  }
+
+  function onMove(e) {
+    if (!dragMode || !decodedUploadBuffer) return;
+    const minGap = getMinRatioGap();
+
+    if (dragMode === 'start') {
+      const r = ratioFromClientX(e.clientX);
+      trimStartRatio = Math.max(0, Math.min(r, trimEndRatio - minGap));
+      updateTrimUI();
+    } else if (dragMode === 'end') {
+      const r = ratioFromClientX(e.clientX);
+      trimEndRatio = Math.min(1, Math.max(r, trimStartRatio + minGap));
+      updateTrimUI();
+    } else if (dragMode === 'window') {
+      const rect = waveformTrack.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const delta = (e.clientX - dragOriginX) / rect.width;
+      const span = originEnd - originStart;
+      let nextStart = originStart + delta;
+      if (nextStart < 0) nextStart = 0;
+      if (nextStart + span > 1) nextStart = 1 - span;
+      trimStartRatio = nextStart;
+      trimEndRatio = nextStart + span;
+      updateTrimUI();
+    }
+  }
+
+  function endDrag(e, targetEl) {
+    if (!dragMode) return;
+    dragMode = null;
+    targetEl.classList.remove('dragging');
+    try {
+      targetEl.releasePointerCapture(e.pointerId);
+    } catch {}
+  }
+
+  trimHandleStart.addEventListener('pointerdown', (e) => beginDrag('start', e, trimHandleStart));
+  trimHandleStart.addEventListener('pointermove', onMove);
+  trimHandleStart.addEventListener('pointerup', (e) => endDrag(e, trimHandleStart));
+  trimHandleStart.addEventListener('pointercancel', (e) => endDrag(e, trimHandleStart));
+
+  trimHandleEnd.addEventListener('pointerdown', (e) => beginDrag('end', e, trimHandleEnd));
+  trimHandleEnd.addEventListener('pointermove', onMove);
+  trimHandleEnd.addEventListener('pointerup', (e) => endDrag(e, trimHandleEnd));
+  trimHandleEnd.addEventListener('pointercancel', (e) => endDrag(e, trimHandleEnd));
+
+  trimSelectionBox.addEventListener('pointerdown', (e) => beginDrag('window', e, trimSelectionBox));
+  trimSelectionBox.addEventListener('pointermove', onMove);
+  trimSelectionBox.addEventListener('pointerup', (e) => endDrag(e, trimSelectionBox));
+  trimSelectionBox.addEventListener('pointercancel', (e) => endDrag(e, trimSelectionBox));
+
+  // Kliknutí mimo výřez rovnou přitáhne bližší úchyt (začátek nebo konec)
+  waveformTrack.addEventListener('pointerdown', (e) => {
+    if (
+      e.target.closest('.trim-handle') ||
+      e.target === trimSelectionBox ||
+      !decodedUploadBuffer
+    ) {
+      return;
+    }
+    const r = ratioFromClientX(e.clientX);
+    const minGap = getMinRatioGap();
+    const distStart = Math.abs(r - trimStartRatio);
+    const distEnd = Math.abs(r - trimEndRatio);
+    if (distStart <= distEnd) {
+      trimStartRatio = Math.max(0, Math.min(r, trimEndRatio - minGap));
+      updateTrimUI();
+      beginDrag('start', e, trimHandleStart);
+    } else {
+      trimEndRatio = Math.min(1, Math.max(r, trimStartRatio + minGap));
+      updateTrimUI();
+      beginDrag('end', e, trimHandleEnd);
+    }
+  });
+}
+
+setupWaveformHandles();
 
 function drawWaveform(startRatio, endRatio) {
   if (!waveformPeaks) return;
@@ -821,26 +1004,24 @@ function drawWaveform(startRatio, endRatio) {
     const x = i * barStep;
     const y = (h - barH) / 2;
 
-    ctx.fillStyle = inside ? '#5865f2' : 'rgba(148, 155, 164, 0.25)';
+    ctx.fillStyle = inside ? '#5865f2' : 'rgba(148, 155, 164, 0.32)';
     ctx.fillRect(x, y, barWidth, barH);
   }
-
-  // Zvýraznění ořezových hran
-  const sx = startRatio * w;
-  const ex = endRatio * w;
-  ctx.fillStyle = '#23a55a';
-  ctx.fillRect(sx, 0, 2.5, h);
-  ctx.fillStyle = '#da373c';
-  ctx.fillRect(Math.max(0, ex - 2.5), 0, 2.5, h);
 }
 
 function stopTrimPreview() {
+  if (trimPreviewRaf) {
+    cancelAnimationFrame(trimPreviewRaf);
+    trimPreviewRaf = null;
+  }
   if (trimPreviewSource) {
     try {
+      trimPreviewSource.onended = null;
       trimPreviewSource.stop();
     } catch {}
     trimPreviewSource = null;
   }
+  trimPlayhead.classList.add('hidden');
   previewTrimBtn.textContent = '▶️ Přehrát oříznutou ukázku';
 }
 
@@ -860,13 +1041,26 @@ previewTrimBtn.addEventListener('click', () => {
   src.buffer = decodedUploadBuffer;
   src.connect(trimPreviewCtx.destination);
   const dur = Math.max(0.05, trimEndSec - trimStartSec);
+  const totalDur = decodedUploadBuffer.duration;
+  const startAtSec = trimStartSec;
+
   src.onended = () => {
-    trimPreviewSource = null;
-    previewTrimBtn.textContent = '▶️ Přehrát oříznutou ukázku';
+    stopTrimPreview();
   };
   trimPreviewSource = src;
+  trimPreviewStartedAt = trimPreviewCtx.currentTime;
   previewTrimBtn.textContent = '⏹ Zastavit ukázku';
-  src.start(0, trimStartSec, dur);
+  trimPlayhead.classList.remove('hidden');
+  src.start(0, startAtSec, dur);
+
+  const tickPlayhead = () => {
+    if (!trimPreviewSource || !trimPreviewCtx) return;
+    const elapsed = trimPreviewCtx.currentTime - trimPreviewStartedAt;
+    const curRatio = Math.min(trimEndRatio, (startAtSec + elapsed) / totalDur);
+    trimPlayhead.style.left = `${curRatio * 100}%`;
+    trimPreviewRaf = requestAnimationFrame(tickPlayhead);
+  };
+  trimPreviewRaf = requestAnimationFrame(tickPlayhead);
 });
 
 // Rychlé emoji čipy

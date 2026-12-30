@@ -3,8 +3,9 @@
 Sdílený **Discord Soundboard** bez omezení délky nahrávek pro partu kamarádů. Obsahuje:
 
 - 🌐 **Webovou stránku** (běží online přes GitHub Pages – bez nutnosti cokoliv instalovat)
-- ✂️ **Ořez nahrávek (Waveform editor)** přímo při nahrávání + záznam rovnou z mikrofonu
-- 🔊 **Automatické srovnání hlasitosti (Normalizace)** – tiché nahrávky zesílí a přebuzené zjemní na jednotnou hlasitost
+- ✂️ **Ořez nahrávek přímo na zvukové křivce** – posuvné úchyty začátku i konce přímo na waveformu + záznam z mikrofonu
+- 🔊 **Automatické srovnání hlasitosti + individuální posuvník hlasitosti (5 % – 200 %)** u každého zvuku
+- 🔁 **Vícestopé překrývání zvuků (Polyfonní mixer)** – můžeš pouštět více zvuků přes sebe nebo rychle spamovat stejný zvuk po sobě
 - 🤖 **Discord Bota** – tlačítka **Připojit bota**, **Odpojit bota** a **⏹ STOP** přímo na webu i v aplikaci
 - 🎮 **Herní kruhový Overlay (Desktop aplikace pro Windows)** – podržením klávesové zkratky vyskočí uprostřed hry kruhové menu:
   - **1. strana = tvoje ⭐ Oblíbené zvuky**
@@ -42,8 +43,10 @@ Pokud chceš během hraní používat **globální klávesové zkratky (Hotkeys)
    git clone https://github.com/Goftn/discord-soundboard.git
    cd discord-soundboard
    ```
-2. **Dvakrát klikni na soubor `Start-Soundboard.bat`**!
-   - Při prvním spuštění skript sám nainstaluje potřebné knihovny (`npm install`), sestaví rozhraní a zapne aplikaci.
+2. **Spuštění bez otevřeného terminálu:**
+   - Při prvním spuštění dvakrát klikni na **`Start-Soundboard.bat`** – skript nainstaluje knihovny, zapne aplikaci a **sám okno terminálu okamžitě zavře**.
+   - Pro úplně tiché spouštění bez jediného probliknutí příkazového řádku můžeš spouštět **`Spustit-Bez-Terminalu.vbs`** (nebo si na něj vytvořit zástupce na Ploše).
+   - Po zavření křížkem aplikace běží tiše na pozadí **v liště u hodin (System Tray)**, takže nepřekáží ani na hlavním panelu!
 3. V aplikaci zadej svoji **přezdívku** a **společný PIN**.
 4. Vpravo nahoře klikni na **⚙️ Hotkeys & Bot** a nastav si klávesové zkratky podle sebe:
    - Výchozí zkratka pro kruhový Soundboard (podržení): **`Ctrl + CapsLock`**

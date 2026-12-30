@@ -147,25 +147,34 @@
             </button>
           </div>
 
-          <!-- Ořezávací editor (Waveform) -->
+          <!-- Ořezávací editor (Přímé tažení úchytů na zvukové křivce) -->
           <div id="trim-section" class="trim-section hidden">
             <div class="trim-header">
-              <span>✂️ Ořez nahrávky</span>
-              <span id="trim-time-readout" class="trim-readout">0:00.0 – 0:00.0 (Délka: 0:00)</span>
+              <span>✂️ Ořez nahrávky <small class="trim-tip">(chyť zelený začátek nebo červený konec a posuň)</small></span>
+              <span id="trim-time-readout" class="trim-readout">0.0s – 0.0s (Délka: 0:00)</span>
             </div>
 
-            <div class="waveform-box">
-              <canvas id="waveform-canvas" width="640" height="100"></canvas>
-            </div>
+            <div class="waveform-editor" id="waveform-editor">
+              <div class="waveform-track" id="waveform-track">
+                <canvas id="waveform-canvas" width="680" height="108"></canvas>
+                <div id="trim-mask-left" class="trim-mask trim-mask-left"></div>
+                <div id="trim-mask-right" class="trim-mask trim-mask-right"></div>
+                <div id="trim-selection-box" class="trim-selection-box" title="Tažením posuneš celý výřez"></div>
+                <div id="trim-playhead" class="trim-playhead hidden"></div>
 
-            <div class="trim-sliders">
-              <div class="slider-group">
-                <label for="trim-start-range">Začátek:</label>
-                <input type="range" id="trim-start-range" min="0" max="100" step="0.05" value="0" />
-              </div>
-              <div class="slider-group">
-                <label for="trim-end-range">Konec:</label>
-                <input type="range" id="trim-end-range" min="0" max="100" step="0.05" value="100" />
+                <div id="trim-handle-start" class="trim-handle trim-handle-start" title="Táhni myší pro ořez ze začátku">
+                  <div class="handle-pill">
+                    <span class="handle-bars"></span>
+                  </div>
+                  <span id="trim-badge-start" class="handle-badge">0.0s</span>
+                </div>
+
+                <div id="trim-handle-end" class="trim-handle trim-handle-end" title="Táhni myší pro ořez z konce">
+                  <div class="handle-pill">
+                    <span class="handle-bars"></span>
+                  </div>
+                  <span id="trim-badge-end" class="handle-badge">0.0s</span>
+                </div>
               </div>
             </div>
 
