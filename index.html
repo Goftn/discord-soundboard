@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="cs">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pepegy Soundboard</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <!-- Přihlašovací obrazovka přes společný PIN -->
+    <div id="auth-screen" class="auth-screen hidden">
+      <div class="auth-card">
+        <div class="auth-logo">🔊</div>
+        <h1>Discord Soundboard</h1>
+        <p class="auth-sub">Zadej společný PIN pro vstup do naší knihovny zvuků.</p>
+        <form id="auth-form">
+          <label class="field-label" for="nickname-input">Tvoje přezdívka (pro Oblíbené a nahrávání)</label>
+          <input
+            id="nickname-input"
+            type="text"
+            placeholder="např. Honza"
+            maxlength="24"
+            required
+          />
+          <label class="field-label" for="pin-input">Společný PIN</label>
+          <input
+            id="pin-input"
+            type="password"
+            inputmode="numeric"
+            placeholder="••••••"
+            autocomplete="current-password"
+            required
+          />
+          <div id="auth-error" class="error-banner hidden"></div>
+          <button type="submit" id="auth-submit-btn" class="btn btn-primary btn-block">
+            Vstoupit do Soundboardu
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Hlavní aplikace -->
+    <div id="app-screen" class="app-shell hidden">
+      <!-- Horní lišta s ovládáním Discord Bota -->
+      <header class="topbar">
+        <div class="brand-group">
+          <div class="brand-icon">🎛️</div>
+          <div>
+            <div class="brand-title">Discord Soundboard</div>
+            <div class="brand-meta">
+              Přihlášen jako <strong id="current-nickname">—</strong>
+              <button id="change-nick-btn" class="link-btn" title="Změnit přezdívku">(změnit)</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bot-bar">
+          <div class="bot-status-pill" id="bot-status-pill">
+            <span class="status-dot offline" id="bot-status-dot"></span>
+            <span id="bot-status-text">Bot je offline</span>
+          </div>
+
+          <select id="voice-channel-select" class="channel-select" aria-label="Hlasový kanál">
+            <option value="">Vyber voice kanál...</option>
+          </select>
+
+          <button id="connect-bot-btn" class="btn btn-success" title="Připojit bota do vybraného kanálu">
+            🔌 Připojit bota
+          </button>
+          <button id="disconnect-bot-btn" class="btn btn-ghost" title="Odpojit bota z hlasového kanálu">
+            Odpojit bota
+          </button>
+          <button id="stop-all-btn" class="btn btn-danger" title="Okamžitě zastavit všechny přehrávané zvuky">
+            ⏹ STOP
+          </button>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="open-upload-btn" class="btn btn-primary">
+            ➕ Nahrát zvuk
+          </button>
+          <button id="open-desktop-settings-btn" class="btn btn-ghost hidden" title="Nastavení Hotkeys a Discord Bota">
+            ⚙️ Hotkeys &amp; Bot
+          </button>
+          <button id="logout-btn" class="btn btn-icon" title="Odhlásit PIN">
+            🔒
+          </button>
+        </div>
+      </header>
+
+      <!-- Stav právě přehrávaného zvuku -->
+      <div id="now-playing-bar" class="now-playing-bar hidden">
+        <span class="pulse-wave">🔊</span>
+        <span>Právě hraje v Discordu: <strong id="now-playing-name">—</strong></span>
+        <button id="now-playing-stop-btn" class="btn btn-danger btn-xs">Zastavit</button>
+      </div>
+
+      <!-- Filtry a vyhledávání -->
+      <section class="toolbar">
+        <div class="tabs">
+          <button class="tab-btn active" data-filter="all" id="tab-all">
+            Všechny zvuky <span class="badge" id="count-all">0</span>
+          </button>
+          <button class="tab-btn" data-filter="favorites" id="tab-favorites">
+            ⭐ Moje oblíbené <span class="badge" id="count-favorites">0</span>
+          </button>
+        </div>
+
+        <div class="search-wrap">
+          <input
+            type="search"
+            id="search-input"
+            class="search-input"
+            placeholder="🔍 Hledat zvuk nebo autora..."
+          />
+        </div>
+      </section>
+
+      <!-- Mřížka zvuků -->
+      <main class="sounds-container">
+        <div id="empty-state" class="empty-state hidden">
+          <div class="empty-emoji">🎵</div>
+          <h2 id="empty-title">Zatím tu nejsou žádné zvuky</h2>
+          <p id="empty-desc">Klikni na „Nahrát zvuk“, ořízni nahrávku a přidej první meme!</p>
+        </div>
+        <div id="sounds-grid" class="sounds-grid"></div>
+      </main>
+    </div>
+
+    <!-- Modal: Nahrání a ořez zvuku + automatická normalizace hlasitosti -->
+    <div id="upload-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2>➕ Nahrát nový zvuk (bez omezení délky)</h2>
+          <button id="close-upload-btn" class="btn btn-icon">✕</button>
+        </div>
+
+        <form id="upload-form" class="modal-body">
+          <div class="source-row">
+            <label class="file-drop" id="audio-drop-label">
+              <input type="file" id="audio-file-input" accept="audio/*,video/mp4,video/webm" hidden />
+              <span class="drop-icon">📁</span>
+              <span id="audio-file-label">Vyber audio soubor (MP3, WAV, OGG, M4A...) nebo ho sem přetáhni</span>
+            </label>
+            <button type="button" id="mic-record-btn" class="btn btn-ghost mic-btn">
+              🎙️ Nahrát z mikrofonu
+            </button>
+          </div>
+
+          <!-- Ořezávací editor (Waveform) -->
+          <div id="trim-section" class="trim-section hidden">
+            <div class="trim-header">
+              <span>✂️ Ořez nahrávky</span>
+              <span id="trim-time-readout" class="trim-readout">0:00.0 – 0:00.0 (Délka: 0:00)</span>
+            </div>
+
+            <div class="waveform-box">
+              <canvas id="waveform-canvas" width="640" height="100"></canvas>
+            </div>
+
+            <div class="trim-sliders">
+              <div class="slider-group">
+                <label for="trim-start-range">Začátek:</label>
+                <input type="range" id="trim-start-range" min="0" max="100" step="0.05" value="0" />
+              </div>
+              <div class="slider-group">
+                <label for="trim-end-range">Konec:</label>
+                <input type="range" id="trim-end-range" min="0" max="100" step="0.05" value="100" />
+              </div>
+            </div>
+
+            <div class="trim-controls">
+              <button type="button" id="preview-trim-btn" class="btn btn-ghost btn-sm">
+                ▶️ Přehrát oříznutou ukázku
+              </button>
+              <label class="checkbox-label">
+                <input type="checkbox" id="normalize-checkbox" checked />
+                <span>Automaticky srovnat hlasitost nahrávky</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div>
+              <label class="field-label" for="sound-name-input">Název zvuku *</label>
+              <input
+                type="text"
+                id="sound-name-input"
+                placeholder="např. Bruh / Airhorn / Smích"
+                maxlength="48"
+                required
+              />
+            </div>
+
+            <div>
+              <label class="field-label" for="sound-emoji-input">Emoji (nepovinné)</label>
+              <div class="emoji-picker-row">
+                <input type="text" id="sound-emoji-input" placeholder="🔊" maxlength="6" class="emoji-input" />
+                <div class="quick-emojis" id="quick-emojis">
+                  <button type="button" class="emoji-chip">😂</button>
+                  <button type="button" class="emoji-chip">🎺</button>
+                  <button type="button" class="emoji-chip">💀</button>
+                  <button type="button" class="emoji-chip">🔥</button>
+                  <button type="button" class="emoji-chip">🤡</button>
+                  <button type="button" class="emoji-chip">🚨</button>
+                  <button type="button" class="emoji-chip">💥</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="image-upload-row">
+            <label class="field-label">Obrázek / Fotka místo emoji (nepovinné)</label>
+            <div class="image-pick-wrap">
+              <img id="image-preview" class="image-preview hidden" alt="Náhled" />
+              <label class="btn btn-ghost btn-sm">
+                🖼️ Vybrat obrázek
+                <input type="file" id="sound-image-input" accept="image/*" hidden />
+              </label>
+              <button type="button" id="clear-image-btn" class="btn btn-ghost btn-sm hidden">
+                Odebrat obrázek
+              </button>
+            </div>
+          </div>
+
+          <div id="upload-error" class="error-banner hidden"></div>
+
+          <div class="modal-footer">
+            <button type="button" id="cancel-upload-btn" class="btn btn-ghost">Zrušit</button>
+            <button type="submit" id="submit-upload-btn" class="btn btn-primary">
+              💾 Uložit zvuk
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Modal: Nastavení Desktop aplikace (Hotkeys + Discord Bot Token) -->
+    <div id="desktop-settings-modal" class="modal-backdrop hidden">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2>⚙️ Herní Overlay, Hotkeys &amp; Discord Bot</h2>
+          <button id="close-desktop-settings-btn" class="btn btn-icon">✕</button>
+        </div>
+
+        <div class="modal-body">
+          <div class="settings-section">
+            <h3>🎮 Globální klávesové zkratky (ve hře)</h3>
+            <p class="hint-text">
+              Podrž klávesu pro otevření kruhového menu uprostřed obrazovky. Kolečkem myši přepínáš stránky
+              (1. strana jsou tvoje ⭐ Oblíbené), střed kruhu zruší výběr a puštěním klávesy přehraješ zvuk.
+              <em>Pro překrytí hry používej ve hře režim „Okno bez okrajů“ (Borderless Windowed).</em>
+            </p>
+
+            <div class="hotkey-row">
+              <div>
+                <strong>Kruhový Soundboard (podržení)</strong>
+                <div class="sub-hint">Otevře kruh, při puštění přehraje vybraný zvuk</div>
+              </div>
+              <button type="button" id="record-overlay-hotkey-btn" class="btn btn-hotkey">
+                Ctrl + CapsLock
+              </button>
+            </div>
+
+            <div class="hotkey-row">
+              <div>
+                <strong>Okamžitý STOP všech zvuků</strong>
+                <div class="sub-hint">Ihned utne přehrávání bota v Discordu</div>
+              </div>
+              <button type="button" id="record-stop-hotkey-btn" class="btn btn-hotkey">
+                F9
+              </button>
+            </div>
+          </div>
+
+          <div class="settings-section">
+            <h3>🤖 Lokální Discord Bot (volitelné – běží jen u jednoho z vás)</h3>
+            <p class="hint-text">
+              Discord Bot stačí mít zapnutý na jednom PC. Ostatní kamarádi pak nemusí token vůbec vyplňovat –
+              jejich overlay i web se automaticky spojí s běžícím botem přes Supabase Realtime.
+            </p>
+
+            <label class="field-label" for="desktop-bot-token-input">Discord Bot Token</label>
+            <input
+              type="password"
+              id="desktop-bot-token-input"
+              placeholder="Vlož token z Discord Developer Portálu (uloží se jen u tebe v PC)"
+            />
+
+            <div class="bot-helper-row">
+              <span id="desktop-bot-runtime-status" class="sub-hint">Stav lokálního bota: —</span>
+              <button type="button" id="invite-bot-link-btn" class="btn btn-ghost btn-sm hidden">
+                🔗 Pozvat bota na Discord server
+              </button>
+            </div>
+          </div>
+
+          <div id="desktop-settings-msg" class="success-banner hidden"></div>
+
+          <div class="modal-footer">
+            <button type="button" id="save-desktop-settings-btn" class="btn btn-primary">
+              Uložit nastavení
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast-container" class="toast-container"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

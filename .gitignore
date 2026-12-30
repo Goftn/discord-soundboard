@@ -1,0 +1,10 @@
+node_modules/
+dist-web/
+release/
+.env
+.env.*
+!.env.example
+config.local.json
+*.log
+.DS_Store
+Thumbs.db
